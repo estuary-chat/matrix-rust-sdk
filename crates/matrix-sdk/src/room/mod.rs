@@ -2503,6 +2503,27 @@ impl Room {
         self.enable_encryption_inner(true).await
     }
 
+    /// Get the room ready to send encrypted events, without sending one.
+    ///
+    /// Does what sending an encrypted event does first: syncs the room's
+    /// members, queries the devices of those whose device lists are unknown
+    /// or out of date, creates Olm sessions where needed and shares the room
+    /// key with every device. In a large room that can take a while; calling
+    /// this ahead of a send (for example while the user is typing) lets the
+    /// event go out without the wait. A send that starts meanwhile waits for
+    /// the sharing in progress instead of doing it again.
+    ///
+    /// Does nothing in a room that isn't encrypted, and little once the
+    /// current room key has been shared with every device.
+    #[cfg(feature = "e2e-encryption")]
+    #[instrument(skip_all, fields(room_id = ?self.room_id()))]
+    pub async fn prepare_encryption(&self) -> Result<()> {
+        if !self.latest_encryption_state().await?.is_encrypted() {
+            return Ok(());
+        }
+        futures::ensure_room_encryption_ready(self).await
+    }
+
     /// Share a room key with users in the given room.
     ///
     /// This will create Olm sessions with all the users/device pairs in the
